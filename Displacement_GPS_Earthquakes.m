@@ -21,6 +21,19 @@ e = linspace(-2000,2000,401);
 n = linspace(-2000,2000,401);
 [E,N] = meshgrid(e,n);      
 
+% Omit stations outside the displayed grid instead of silently snapping them.
+if any(~isfinite(Stations(:)))
+    error('GPSplots:InvalidStation', 'Station coordinates must be finite.');
+end
+inMap = Stations(:,1) >= min(e) & Stations(:,1) <= max(e) & ...
+        Stations(:,2) >= min(n) & Stations(:,2) <= max(n);
+if any(~inMap)
+    warning('GPSplots:StationOutsideMap', ...
+        '%d station(s) omitted from the displayed map. Expand the map bounds to plot them.', nnz(~inMap));
+    Stations = Stations(inMap,:);
+    Stations_labels = Stations_labels(inMap);
+end
+
 % Fault Geometry (Near-Horizontal Slip) - Refer to Okada's paper for more
 % details about these parameters.
 DEPTH = 2000;
@@ -60,14 +73,16 @@ box on
 axis equal  % Enforce equal scaling for geographic data
 grid on
 contourf(E, N, uE, 101, 'LineStyle', 'none', 'HandleVisibility', 'off') % displacement in cm
-scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
-    'DisplayName', 'Stations') % Overlay station locations
+if ~isempty(Stations)
+    scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
+        'DisplayName', 'Stations') % Overlay station locations
+end
 plot(x1,y1,'--','Color','k','LineWidth',2,...
     'DisplayName', 'Fault projection') % Fault projection in surface
 
 % Colorbar with label
 cmocean('balance')  % Good for signed data (diverging)
-colorMax = ceil(max(abs(uE(:))));
+colorMax = max(1, ceil(max(abs(uE(:)))));
 clim(colorMax*[-1, 1])
 hcb = colorbar;
 hcb.Label.String = 'Eastward displacement (cm)';
@@ -107,13 +122,15 @@ axis equal  % Enforce equal scaling for geographic data
 grid on
 contourf(E, N, uN, 101, 'LineStyle', 'none', 'HandleVisibility', 'off') % displacement in cm
 cmocean('balance')  % Good for signed data (diverging)
-scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
-    'DisplayName', 'Stations') % Overlay station locations
+if ~isempty(Stations)
+    scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
+        'DisplayName', 'Stations') % Overlay station locations
+end
 plot(x1,y1,'--','Color','k','LineWidth',2,...
     'DisplayName', 'Fault projection') % Fault projection in surface
 
 % Colorbar with label
-colorMax = ceil(max(abs(uN(:))));
+colorMax = max(1, ceil(max(abs(uN(:)))));
 clim(colorMax*[-1, 1])
 hcb = colorbar;
 hcb.Label.String = 'Northward displacement (cm)';
@@ -153,13 +170,15 @@ axis equal  % Enforce equal scaling for geographic data
 grid on
 contourf(E, N, uZ, 101, 'LineStyle', 'none', 'HandleVisibility', 'off') % displacement in cm
 cmocean('balance')  % Good for signed data (diverging)
-scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
-    'DisplayName', 'Stations') % Overlay station locations
+if ~isempty(Stations)
+    scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
+        'DisplayName', 'Stations') % Overlay station locations
+end
 plot(x1,y1,'--','Color','k','LineWidth',2,...
     'DisplayName', 'Fault projection') % Fault projection in surface
 
 % Colorbar with label
-colorMax = ceil(max(abs(uZ(:))));
+colorMax = max(1, ceil(max(abs(uZ(:)))));
 clim(colorMax*[-1, 1])
 hcb = colorbar;
 hcb.Label.String = 'Vertical displacement (cm)';
@@ -252,12 +271,14 @@ plot(x1, y1, '--', 'Color', 'k', 'LineWidth', 2, ...
     'DisplayName', 'Fault projection')
 
 % Station locations
-scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
-    'DisplayName', 'Stations')
+if ~isempty(Stations)
+    scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
+        'DisplayName', 'Stations')
+end
 
 % Colorbar with label
 cmocean('balance')  % Good for signed data (diverging)
-colorMax = ceil(max(abs(uZ(:))));
+colorMax = max(1, ceil(max(abs(uZ(:)))));
 clim(colorMax*[-1, 1])
 hcb = colorbar;
 hcb.Label.String = 'Vertical displacement (cm)';
@@ -290,12 +311,15 @@ exportgraphics(gcf, '02_quiverPlot_fullField.png', 'Resolution',400);
 
 %% Quiver only in stations Stations
 
-% Determine the closest grid point for each station
-station_inds = zeros(size(Stations,1), 2);  % Preallocate
-for i = 1:size(Stations,1)
-    [~, ind_x] = min(abs(e - Stations(i,1)));
-    [~, ind_y] = min(abs(n - Stations(i,2)));
-    station_inds(i, :) = [ind_y, ind_x];  % note: [row, col] format
+% Calculate displacement at each displayed station's actual coordinates.
+if isempty(Stations)
+    station_uE = zeros(0,1);
+    station_uN = zeros(0,1);
+else
+    [station_uE, station_uN, ~] = okada85(Stations(:,1), Stations(:,2), ...
+        DEPTH, STRIKE, DIP, LENGTH, WIDTH, RAKE, SLIP, OPEN);
+    station_uE = 100*station_uE;  % m to cm
+    station_uN = 100*station_uN;
 end
 
 % Start figure
@@ -311,9 +335,8 @@ contourf(E, N, uZ, 100, 'LineStyle', 'none', ...
 
 % Add horizontal displacement vectors at stations
 Scale_factor = 500;  % Adjust as needed
-for i = 1:size(station_inds,1)
-    row = station_inds(i,1); col = station_inds(i,2);
-    quiver(e(col), n(row), Scale_factor*uE(row, col), Scale_factor*uN(row, col), ...
+for i = 1:size(Stations,1)
+    quiver(Stations(i,1), Stations(i,2), Scale_factor*station_uE(i), Scale_factor*station_uN(i), ...
         'color', [1, 0.5, 0], 'LineWidth', 2, 'AutoScale', false,...
         'MaxHeadSize', 2, 'HandleVisibility', 'off') 
 end
@@ -351,12 +374,14 @@ plot(x1, y1, '--', 'Color', 'k', 'LineWidth', 2, ...
     'DisplayName', 'Fault projection')
 
 % Station locations
-scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
-    'DisplayName', 'Stations')
+if ~isempty(Stations)
+    scatter(Stations(:,1), Stations(:,2), 100, 'k', 'filled', ...
+        'DisplayName', 'Stations')
+end
 
 % Colorbar with label
 cmocean('balance')  % Good for signed data (diverging)
-colorMax = ceil(max(abs(uZ(:))));
+colorMax = max(1, ceil(max(abs(uZ(:)))));
 clim(colorMax*[-1, 1])
 hcb = colorbar;
 hcb.Label.String = 'Vertical displacement (cm)';
